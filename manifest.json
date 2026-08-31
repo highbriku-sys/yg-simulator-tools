@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "カードゲーム 展開練習シミュレーター",
+  "version": "1.2",
+  "description": "カードゲームの展開練習＆初手確率シミュレーター",
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_title": "シミュレーターを起動 / デッキ転送",
+    "default_icon": {
+      "16": "icon16.png",
+      "48": "icon48.png",
+      "128": "icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

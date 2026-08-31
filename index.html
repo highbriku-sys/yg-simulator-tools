@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>カードゲーム 展開練習シミュレーター</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app-layout">
+    <!-- 左側：メイン盤面エリア -->
+    <div id="main-container">
+      <!-- 操作コントロールパネル -->
+      <section id="control-panel">
+        <div class="control-box full-width-box">
+          <label class="control-title">展開サポートツール</label>
+          <div class="control-row action-row">
+            <button id="btn-draw-5" class="btn action-btn">初手5枚ドロー (リセット＆ドロー)</button>
+            <button id="btn-open-prob-modal" class="btn prob-btn">📊 初手確率シミュレーター</button>
+            <button id="btn-undo" class="btn undo-btn" title="Ctrl + Z">↶ 戻る (Undo)</button>
+            <button id="btn-redo" class="btn redo-btn" title="Ctrl + Y" disabled>↷ 進む (Redo)</button>
+            <button id="btn-quick-save" class="btn save-btn">盤面一時保存 (Save)</button>
+            <button id="btn-quick-load" class="btn load-btn" disabled>盤面復元 (Load)</button>
+            <button id="btn-reset-all" class="btn danger-btn">初期状態にリセット</button>
+            <span id="save-status-text" class="status-indicator">未セーブ</span>
+          </div>
+        </div>
+
+        <!-- 展開ログファイルの保存・読み込み -->
+        <div class="control-box">
+          <label class="control-title">展開ログファイル保存 / 読込 (.json)</label>
+          <div class="control-row">
+            <button id="btn-export-json" class="btn">💾 展開ログを書き出し</button>
+            <button id="btn-trigger-import-json" class="btn">📂 ログファイルを読み込み</button>
+            <input type="file" id="json-file-input" accept=".json" style="display: none;">
+          </div>
+          <div class="hint-text">※画像セットと全手順ログを保存していつでも見直し可能</div>
+        </div>
+
+        <!-- プロキシ作成（1行完結） -->
+        <div class="control-box">
+          <label class="control-title">プロキシカード作成</label>
+          <div class="control-row proxy-single-row">
+            <input type="text" id="proxy-name" placeholder="カード名を入力" class="input-text">
+            <select id="proxy-type" class="select-box">
+              <option value="monster-effect">効果モンスター(茶)</option>
+              <option value="monster-normal">通常モンスター(黄)</option>
+              <option value="monster-ritual">儀式(青)</option>
+              <option value="monster-fusion">融合(紫)</option>
+              <option value="monster-synchro">シンクロ(白)</option>
+              <option value="monster-xyz">エクシーズ(黒)</option>
+              <option value="monster-link">リンク(濃青)</option>
+              <option value="spell">魔法(緑)</option>
+              <option value="trap">罠(赤紫)</option>
+            </select>
+            <button id="btn-create-proxy" class="btn primary">サイドデッキにプロキシを追加</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ① フィールドエリア -->
+      <section id="field-area">
+        <div id="field-toast" class="field-toast"></div>
+
+        <!-- 左側：フリー枠 (幅: ゾーン2列分 = 154px) ＆ 下部トークン生成ボタン -->
+        <div class="free-slot-column">
+          <div class="large-side-slot drop-target utility-slot stack-vertical" id="free-slot" data-zone="free-slot" data-zone-type="side-stack" data-name-label="フリー">
+            <span class="slot-bottom-label">フリー (<span id="count-free">0</span>)</span>
+          </div>
+          <button id="btn-create-token" class="btn token-action-btn token-under-slot-btn">トークンを生成</button>
+        </div>
+
+        <!-- 中央：メインフィールド (6列グリッド: 482px) -->
+        <div id="center-field">
+          <!-- EX列 (M2真上=3列目, M4真上=5列目) -->
+          <div class="field-grid-row ex-row">
+            <div class="card-slot drop-target ex-slot stack-overlay" id="slot-ex-left" data-zone="ex-left" data-zone-type="monster" data-name-label="EX(左)" style="grid-column: 3;"></div>
+            <div class="card-slot drop-target ex-slot stack-overlay" id="slot-ex-right" data-zone="ex-right" data-zone-type="monster" data-name-label="EX(右)" style="grid-column: 5;"></div>
+          </div>
+
+          <!-- モンスター列 (1列目:フィールド魔法, 2〜6列目:M1〜M5) -->
+          <div class="field-grid-row monster-row">
+            <div class="card-slot drop-target field-magic-slot" id="slot-field-spell" data-zone="field-spell" data-zone-type="single" data-name-label="フィールド魔法"></div>
+            <div class="card-slot drop-target monster-slot stack-overlay" id="slot-m1" data-zone="m1" data-zone-type="monster" data-name-label="M1"></div>
+            <div class="card-slot drop-target monster-slot stack-overlay" id="slot-m2" data-zone="m2" data-zone-type="monster" data-name-label="M2"></div>
+            <div class="card-slot drop-target monster-slot stack-overlay" id="slot-m3" data-zone="m3" data-zone-type="monster" data-name-label="M3"></div>
+            <div class="card-slot drop-target monster-slot stack-overlay" id="slot-m4" data-zone="m4" data-zone-type="monster" data-name-label="M4"></div>
+            <div class="card-slot drop-target monster-slot stack-overlay" id="slot-m5" data-zone="m5" data-zone-type="monster" data-name-label="M5"></div>
+          </div>
+
+          <!-- 魔法罠列 (1列目:空き, 2〜6列目:魔法罠1〜5) -->
+          <div class="field-grid-row st-row">
+            <div class="st-spacer"></div>
+            <div class="card-slot drop-target st-slot" id="slot-st1" data-zone="st1" data-zone-type="single" data-name-label="魔法罠1"></div>
+            <div class="card-slot drop-target st-slot" id="slot-st2" data-zone="st2" data-zone-type="single" data-name-label="魔法罠2"></div>
+            <div class="card-slot drop-target st-slot" id="slot-st3" data-zone="st3" data-zone-type="single" data-name-label="魔法罠3"></div>
+            <div class="card-slot drop-target st-slot" id="slot-st4" data-zone="st4" data-zone-type="single" data-name-label="魔法罠4"></div>
+            <div class="card-slot drop-target st-slot" id="slot-st5" data-zone="st5" data-zone-type="single" data-name-label="魔法罠5"></div>
+          </div>
+        </div>
+
+        <!-- 右側：上部 除外 ＆ 下部 墓地ゾーン (残りのスペース全体に拡大) -->
+        <div class="gy-banished-column">
+          <div class="wide-side-slot drop-target banished-slot stack-vertical" id="banished-slot" data-zone="banished" data-zone-type="side-stack" data-name-label="除外">
+            <span class="slot-bottom-label">除外 (<span id="count-banished">0</span>)</span>
+          </div>
+          <div class="wide-side-slot drop-target graveyard-slot stack-vertical" id="graveyard-slot" data-zone="graveyard" data-zone-type="side-stack" data-name-label="墓地">
+            <span class="slot-bottom-label">墓地 (<span id="count-graveyard">0</span>)</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ② 展開プールエリア -->
+      <section id="pool-area">
+        <div class="pool-row-split">
+          <div class="pool-group pool-hand">
+            <div class="pool-header">手札 (<span id="count-hand">0</span>)</div>
+            <div class="pool-list drop-target" id="hand-pool" data-zone="hand" data-zone-type="pool" data-name-label="手札"></div>
+          </div>
+
+          <div class="pool-group pool-extra">
+            <div class="pool-header">エクストラデッキ (<span id="count-extra">0</span>)</div>
+            <div class="pool-list drop-target grid-pool" id="extra-pool" data-zone="extra" data-zone-type="pool" data-name-label="EXデッキ"></div>
+          </div>
+        </div>
+
+        <div class="pool-row-split">
+          <div class="pool-group pool-deck-main">
+            <div class="pool-header">メインデッキ (<span id="count-deck">0</span>)</div>
+            <div class="pool-list drop-target grid-pool" id="deck-pool" data-zone="deck" data-zone-type="pool" data-name-label="メインデッキ"></div>
+          </div>
+
+          <div class="pool-group pool-candidate">
+            <div class="pool-header">サイドデッキ (<span id="count-candidate">0</span>)</div>
+            <div class="pool-list drop-target" id="candidate-pool" data-zone="candidate" data-zone-type="pool" data-name-label="サイドデッキ"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右側：展開ログ＆カウンター＆特定カード効果適用＆リプレイ再生 -->
+    <aside id="sidebar-log-panel">
+      <button id="btn-open-help-modal" class="btn help-btn full-btn">❓ 使い方ヘルプ</button>
+
+      <!-- 特定カード効果適用 -->
+      <div class="sidebar-box restriction-box">
+        <div class="sidebar-header">
+          <span>特定カード効果適用</span>
+        </div>
+        <div class="restriction-list">
+          <label class="toggle-row" id="label-droll">
+            <input type="checkbox" id="chk-droll">
+            <span class="toggle-slider"></span>
+            <div class="toggle-text">
+              <span class="toggle-title">ドロール＆ロックバード</span>
+              <span class="toggle-desc">デッキから手札への移動を禁止</span>
+            </div>
+          </label>
+          <label class="toggle-row" id="label-attractor">
+            <input type="checkbox" id="chk-attractor">
+            <span class="toggle-slider"></span>
+            <div class="toggle-text">
+              <span class="toggle-title">ディメンション・アトラクター</span>
+              <span class="toggle-desc">墓地へ送られるカードを除外</span>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- 展開カウンター -->
+      <div class="sidebar-box">
+        <div class="sidebar-header">
+          <span>展開カウンター</span>
+        </div>
+        <div class="counter-grid">
+          <div class="counter-card">
+            <div class="counter-label">召喚・特殊召喚</div>
+            <div class="counter-value" id="count-summon">0</div>
+          </div>
+          <div class="counter-card">
+            <div class="counter-label">サーチ・ドロー</div>
+            <div class="counter-value" id="count-search">0</div>
+          </div>
+          <div class="counter-card highlight-card">
+            <div class="counter-label">フワロスドロー</div>
+            <div class="counter-value" id="count-fuwaros">0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 展開リプレイ操作バー -->
+      <div class="sidebar-box replay-box">
+        <div class="sidebar-header">
+          <span>展開シミュレーション再生</span>
+          <select id="replay-speed" class="select-box-xs">
+            <option value="1200">低速 (1.2s)</option>
+            <option value="600" selected>標準 (0.6s)</option>
+            <option value="300">高速 (0.3s)</option>
+          </select>
+        </div>
+        <div class="replay-controls">
+          <button id="btn-replay-first" class="btn-ctrl" title="最初の一手に戻す">⏮</button>
+          <button id="btn-replay-prev" class="btn-ctrl" title="前の手">◀</button>
+          <button id="btn-replay-toggle" class="btn-ctrl play-btn" title="自動再生 / 一時停止">▶ 再生</button>
+          <button id="btn-replay-next" class="btn-ctrl" title="次の手">▶</button>
+          <button id="btn-replay-last" class="btn-ctrl" title="最後の一手へ">⏭</button>
+        </div>
+      </div>
+
+      <!-- プロキシカード名の変更パネル -->
+      <div class="sidebar-box" id="replace-box">
+        <div class="sidebar-header">
+          <span>プロキシカード名の変更</span>
+        </div>
+        <div id="replace-inactive-view">
+          <button id="btn-start-replace" class="btn primary full-btn">変更メニューを開く</button>
+        </div>
+        <div id="replace-active-view" style="display: none;" class="replace-active-panel">
+          <div class="replace-step-msg" id="replace-step-text">
+            盤面の<strong>プロキシカードをクリック</strong>してください
+          </div>
+
+          <div class="selected-card-preview-box">
+            <div class="preview-card-slot" id="replace-preview-slot">
+              <span class="preview-placeholder">未選択</span>
+            </div>
+            <div class="preview-card-info">
+              <div class="info-label">変更対象:</div>
+              <div class="info-value" id="replace-selected-name">未選択</div>
+            </div>
+          </div>
+
+          <div class="modal-input-group">
+            <label class="info-label">変更後の名称:</label>
+            <input type="text" id="replace-new-name-input" placeholder="例: 灰流うらら" class="input-text-sm" disabled>
+          </div>
+
+          <div class="replace-btn-group">
+            <button id="btn-cancel-replace" class="btn btn-sm">キャンセル</button>
+            <button id="btn-execute-replace" class="btn primary btn-sm" disabled>変更実行</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 展開ログ -->
+      <div class="sidebar-box log-box-container">
+        <div class="sidebar-header">
+          <span>展開ログ</span>
+          <div class="log-actions">
+            <button id="btn-copy-log" class="btn-xs">コピー</button>
+            <button id="btn-clear-log" class="btn-xs">クリア</button>
+          </div>
+        </div>
+        <div id="log-list" class="log-list">
+          <div class="log-empty-msg">操作を行うとここにログが記録されます</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 初手確率シミュレーター モーダル -->
+  <div id="prob-modal" class="modal-overlay" style="display: none;">
+    <div class="prob-modal-container">
+      <div class="prob-modal-header">
+        <div class="prob-title-row">
+          <span class="prob-modal-title">📊 初手確率シミュレーター</span>
+          <div class="turn-selector">
+            <label class="turn-radio-label">
+              <input type="radio" name="prob-turn" value="5" id="radio-turn-first" checked>
+              <span class="turn-radio-badge">先攻 (5枚)</span>
+            </label>
+            <label class="turn-radio-label">
+              <input type="radio" name="prob-turn" value="6" id="radio-turn-second">
+              <span class="turn-radio-badge">後攻 (6枚)</span>
+            </label>
+          </div>
+        </div>
+        <button id="btn-close-prob-modal" class="prob-close-btn">&times;</button>
+      </div>
+
+      <div class="prob-modal-body">
+        <div class="prob-col prob-col-left">
+          <div class="prob-sec-header">
+            <span>① カード群設定</span>
+            <div class="prob-header-btn-group">
+              <button id="btn-add-prob-group" class="btn-xs primary">＋ 群を追加</button>
+              <button id="btn-delete-active-group" class="btn-xs danger-btn" title="選択中のカード群を削除">🗑 群を削除</button>
+            </div>
+          </div>
+          
+          <div class="prob-group-tabs" id="prob-group-tabs"></div>
+          <div class="prob-group-guide" id="prob-group-guide"></div>
+          <div class="prob-deck-card-picker" id="prob-deck-picker"></div>
+        </div>
+
+        <div class="prob-col prob-col-right">
+          <div class="prob-sec-header">
+            <span>② 達成条件ルール設定 ＆ 確率結果</span>
+            <button id="btn-add-prob-condition" class="btn-xs primary">＋ 条件を追加</button>
+          </div>
+
+          <div class="prob-conditions-list" id="prob-conditions-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 使い方ヘルプ モーダル -->
+  <div id="help-modal" class="modal-overlay" style="display: none;">
+    <div class="help-modal-container">
+      <div class="prob-modal-header">
+        <span class="prob-modal-title">📖 使い方ヘルプ＆操作マニュアル</span>
+        <button id="btn-close-help-modal" class="prob-close-btn">&times;</button>
+      </div>
+      <div class="help-modal-body">
+        <div class="help-section">
+          <div class="help-sec-title">1. 基本的な盤面操作</div>
+          <ul class="help-list">
+            <li><strong>カード移動:</strong> ドラッグ＆ドロップ、またはカードをクリック（青枠点灯）➔ 移動先ゾーンをクリック。</li>
+            <li><strong>重ね置き（素材）:</strong> モンスターゾーンにカードを重ねると、最新カードが中央に配置され、下層の素材は右斜め下にずれて表示されます。</li>
+            <li><strong>伏せカード化:</strong> モンスター枠・魔法罠枠・除外枠のカードを<strong>右クリック</strong>すると伏せ状態に切り替わります。</li>
+          </ul>
+        </div>
+
+        <div class="help-section">
+          <div class="help-sec-title">2. 展開サポートツール</div>
+          <ul class="help-list">
+            <li><strong>初手5枚ドロー:</strong> 初期配置順を保持したままランダムに手札5枚を配分します（準備動作のためログ・カウンターは非加算）。</li>
+            <li><strong>アンドゥ / リドゥ:</strong> 操作を1手ずつ取り消し・やり直します（<code>Ctrl+Z</code> / <code>Ctrl+Y</code> 対応）。</li>
+            <li><strong>盤面一時保存 (Save/Load):</strong> 分岐直前の盤面状態をメモリに一時保存し、いつでも復元できます。</li>
+            <li><strong>展開ログ保存 (.json):</strong> 手順ログとカード画像をファイルとして書き出し・読み込みが可能です。</li>
+          </ul>
+        </div>
+
+        <div class="help-section">
+          <div class="help-sec-title">3. 特定カード効果＆ゾーン</div>
+          <ul class="help-list">
+            <li><strong>ドロール＆ロックバード:</strong> 有効時、デッキから手札への移動をブロックします。</li>
+            <li><strong>ディメンション・アトラクター:</strong> 有効時、墓地へ送られるカードが強制的に除外されます。また、除外ゾーンが2行分に拡大し、墓地ゾーンが1行分に縮小します。</li>
+            <li><strong>墓地・除外・フリー配置:</strong> 枠が埋まるまではカードを並列表示し、枠を超える場合は重なり幅を最小限に抑えて動的にスタックします。</li>
+          </ul>
+        </div>
+
+        <div class="help-section">
+          <div class="help-sec-title">4. プロキシ・トークン＆確率シミュレーター</div>
+          <ul class="help-list">
+            <li><strong>プロキシ追加:</strong> 名称と枠色を指定してサイドデッキへカードを生成します。</li>
+            <li><strong>トークン生成:</strong> フリー枠下部のボタンからフリーゾーンにトークンを生成します。</li>
+            <li><strong>初手確率シミュレーター:</strong> カード群を設定し、先攻5枚／後攻6枚で「1枚以上引く」「1枚も引かない」「複数条件の同時達成」の厳密確率を瞬時に計算します。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
