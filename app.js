@@ -817,7 +817,7 @@ function setupDropTargets() {
       const zoneType = actualTarget.getAttribute('data-zone-type');
       
       if (zoneType === 'single') {
-        const existingCards = actualDropTarget.querySelectorAll('.sim-card');
+        const existingCards = actualTarget.querySelectorAll('.sim-card');
         const hasOtherCard = Array.from(existingCards).some(c => c !== draggedCard);
         if (hasOtherCard) {
           e.dataTransfer.dropEffect = 'none';
